@@ -59,7 +59,7 @@ if [[ $MODE == boundary ]]; then
   exit 0
 fi
 VLLM_BIN=${VLLM_BIN:-vllm}
-"$VLLM_BIN" bench serve --help > "$RESULT_DIR/bench-help.txt"
+"$VLLM_BIN" bench serve --help=all > "$RESULT_DIR/bench-help.txt"
 # Independent warmup invocations avoid reliance on --num-warmups behavior.
 required=(--backend --base-url --endpoint --model --tokenizer --served-model-name --dataset-name
   --random-input-len --random-output-len --random-range-ratio --num-prompts --max-concurrency
