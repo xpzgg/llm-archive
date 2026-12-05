@@ -280,42 +280,89 @@ Context tracking 使用**计数器**记录 EQS 的进入与退出。进入/退�
 ## 7. 整体流程图（ASCII）
 
 ```text
-                         GP kthread 被唤醒，执行 FQS
-                                     │
-                                     ▼
-                       遍历 leaf rcu_node 中的 qsmask
-                         检查仍待上报 QS 的 CPU
-                                     │
-                                     ▼
-                            本次 GP 的首次 FQS？
-                         ┌───────────┴───────────┐
-                        是                       否
-                         │                       │
-                         ▼                       ▼
-             rcu_watching_snap_save()  rcu_watching_snap_recheck()
-                  保存计数快照                比较计数快照
-                         │                       │
-                         ▼                       ▼
-                  当前处于 EQS？          快照后经过了 EQS？
-                  ┌──────┴──────┐         ┌──────┴──────┐
-                 是             否        是             否
-                  │             │         │              │
-                  ▼             ▼         ▼              ▼
-               确认 QS       保留快照    确认 QS       检查催促条件
-                  │          等待后续     │              │
-                  │            扫描       │              ▼
-                  │             │         │      按条件设置 urgent/heavy
-                  │             │         │      满足重调度条件时
-                  │             │         │        请求 resched_cpu()
-                  │             │         │              │
-                  ▼             ▼         ▼              ▼
-                 (A)           (B)       (A)            (B)
+==========================================================================
+ 一、GP kthread：FQS 状态巡检（first_fqs / next_fqs 周期驱动）
+==========================================================================
 
-       (A) → rcu_report_qs_rnp() 批量上报，沿 rcu_node 树清位
-               → QS 汇总完成且 reader 条件满足，结束 GP
-               → 仍有待完成条件，继续等待
+                       GP kthread 唤醒，执行 FQS
+                                   │
+                                   ▼
+                     遍历 leaf rcu_node->qsmask
+                       筛选未销账的目标 CPU
+                                   │
+                                   ▼
+                         本次 GP 首次 FQS？
+                      ┌────────────┴────────────┐
+                     是                         否
+                      │                         │
+                      ▼                         ▼
+          rcu_watching_snap_save()   rcu_watching_snap_recheck()
+              记录 watching 快照            对比 watching 快照
+                      │                         │
+                      ▼                         ▼
+               当前处于 EQS？             快照后经过 EQS？
+           (idle / user / offline)   (真实 EQS / rcu_momentary_eqs)
+               ┌──────┴──────┐             ┌──────┴──────┐
+              是             否            是             否
+               │             │             │             │
+               ▼             ▼             ▼             ▼
+            确认 QS       保留快照      确认 QS      升级催促状态
+               │             │             │             │
+               ▼             ▼             ▼             ▼
+              (A)           (B)           (A)           (C)
 
-       (B) → 继续扫描其他 CPU，随后等待 QS 上报或下一轮 FQS
+
+==========================================================================
+ 二、状态升级与下游消费 (C)：按 GP 持续时长递进
+==========================================================================
+
+  GP 耗时 ──┬─ <= jiffies_to_sched_qs
+            │    ├─ [RCU]  保持 rcu_urgent_qs = false 与当前快照 ─────► (B)
+            │    └─ [消费] 目标核经自然 EQS、调度或 rcu_core() 上报 ──► (A)
+            │
+            ├─ >  jiffies_to_sched_qs
+            │    ├─ [RCU]  置位 rdp->rcu_urgent_qs = true
+            │    │         (nohz_full 核置 TICK_DEP_BIT_RCU 发 IPI) ──► (B)
+            │    └─ [消费] 1) cond_resched() / 软中断间隙清 rcu_urgent_qs，
+            │                 调 rcu_qs() 记账并触发 RCU_SOFTIRQ ─────► (A)
+            │              2) tick (rcu_sched_clock_irq) 在内核态清
+            │                 rcu_urgent_qs 并置 TIF_NEED_RESCHED，
+            │                 待调度点进 __schedule() 调 rcu_qs() ────► (A)
+            │
+            ├─ >  2 * jiffies_to_sched_qs
+            │    ├─ [RCU]  置位 rdp->rcu_need_heavy_qs = true，
+            │    │         维持 rcu_urgent_qs = true ─────────────────► (B)
+            │    └─ [消费] cond_resched() / __schedule() / 软中断间隙
+            │              清重型与加急标志，调 rcu_qs() +
+            │              rcu_momentary_eqs() 翻转 watching 计数，
+            │              供下轮 FQS 对比快照代报 ───────────────────► (A)
+            │
+            ├─ >  jiffies_resched（周期重试）
+            │    ├─ [RCU]  1) resched_cpu() 置 TIF_NEED_RESCHED
+            │    │            并发 IPI_RESCHEDULE
+            │    │         2) irq_work_queue_on() 置 rcu_iw_pending
+            │    │            并发 IRQ_WORK IPI ──────────────────────► (B)
+            │    └─ [消费] 1) 调度点/中断返回消费 TIF_NEED_RESCHED 进
+            │                 __schedule()，执行 rcu_qs() +
+            │                 rcu_momentary_eqs() ────────────────────► (A)
+            │              2) rcu_iw_handler() 清 rcu_iw_pending 并调
+            │                 invoke_rcu_core() 拉起 RCU_SOFTIRQ ─────► (A)
+            │
+            └─ >  jiffies_stall
+                 ├─ [RCU]  check_cpu_stall() 读取 qsmask、rdp 标志与
+                 │         rcu_iw_pending，采集目标核栈回溯
+                 └─ [消费] 输出 RCU CPU Stall 状态至 dmesg
+
+
+==========================================================================
+ 三、状态收口
+==========================================================================
+
+  (A) rcu_report_qs_rnp() 沿 rcu_node 树清 qsmask（多路径竞争，先清生效）
+        ├─ 根节点 qsmask == 0 且 blkd_tasks 为空 ──► 推进 GP 状态至结束
+        └─ 仍有未销账 CPU 或阻塞读者             ──► 维持 GP 进行中
+
+  (B) 继续遍历当前 qsmask 下一 CPU；本轮结束按 next_fqs 休眠等待下轮巡检
 ```
 
 图中 `(A)`、`(B)` 为流程连接点。首次扫描保存快照并确认当前 EQS，后续扫描比较计数，并对仍待上报的 CPU 按条件催促。具体阈值见前面的变量表和催促说明。
