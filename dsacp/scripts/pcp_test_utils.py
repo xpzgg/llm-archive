@@ -186,6 +186,8 @@ METRICS = [
     for stat in ("mean", "median")
 ]
 METRICS += [
+    "p99_ttft_ms",
+    "p99_tpot_ms",
     "request_throughput",
     "output_throughput",
     "total_token_throughput",
@@ -219,6 +221,7 @@ def summary(directory):
         )
         row.update({key: metric(data, key, expected) for key in METRICS})
         rows.append(row)
+    rows.sort(key=lambda row: (row["round"], row["input_tokens"], row["output_tokens"], row["concurrency"]))
     fields = [
         "server_mode",
         "test_mode",
@@ -239,11 +242,31 @@ def summary(directory):
         writer = csv.DictWriter(output, fields)
         writer.writeheader()
         writer.writerows(rows)
+    def display(value):
+        return f"{value:.2f}" if isinstance(value, (int, float)) else str(value)
+
+    rounds = {row["round"] for row in rows}
+    show_tpot = any(row["output_tokens"] > 1 for row in rows)
+    current_round = None
     for row in rows:
-        print(
-            f"{row['status']} round={row['round']} in={row['input_tokens']} out={row['output_tokens']} "
-            f"TTFT={row['mean_ttft_ms']}ms TPOT={row['mean_tpot_ms']}ms {row['error']}"
-        )
+        if row["round"] != current_round:
+            current_round = row["round"]
+            if len(rounds) > 1:
+                print(f"\nRound {current_round}")
+            header = "\nTokens   Success/Failed   Mean TTFT(ms)   Median TTFT(ms)   P99 TTFT(ms)"
+            if show_tpot:
+                header += "   Mean TPOT(ms)   Median TPOT(ms)   P99 TPOT(ms)"
+            print(header)
+        counts = f"{row['completed']}/{row['failed']}"
+        line = (f"{row['input_tokens']:6d}   {counts:>14}   "
+                f"{display(row['mean_ttft_ms']):>13}   {display(row['median_ttft_ms']):>15}   "
+                f"{display(row['p99_ttft_ms']):>12}")
+        if show_tpot:
+            line += (f"   {display(row['mean_tpot_ms']):>13}   "
+                     f"{display(row['median_tpot_ms']):>15}   {display(row['p99_tpot_ms']):>12}")
+        print(line)
+        if row["status"] == "FAIL":
+            print(f"  FAIL: {row['error']}")
     return 1 if any(row["status"] == "FAIL" for row in rows) else 0
 
 

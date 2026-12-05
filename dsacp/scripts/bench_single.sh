@@ -81,7 +81,7 @@ run_cell() {
     --dataset-name random --random-input-len "$length" --random-output-len "$output"
     --random-range-ratio 0 --num-prompts "$count" --max-concurrency "$CONCURRENCY"
     --request-rate inf --ignore-eos --seed "$SEED" --percentile-metrics ttft,tpot,itl,e2el
-    --metric-percentiles 50,90 --save-result --save-detailed --result-dir "$dir"
+    --metric-percentiles 50,90,99 --save-result --save-detailed --result-dir "$dir"
     --result-filename "$stem.json")
   printf '%q ' "${cmd[@]}" > "$dir/$stem.command.txt"
   printf '\n' >> "$dir/$stem.command.txt"
