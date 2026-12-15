@@ -1,0 +1,6 @@
+F2  Codex CLI  |  14.06 s
+g=64625，GP线程停滞10498 jiffies
+QS已齐，根qsmask=0x0
+定时唤醒逾期10497 jiffies
+CPU3 timer-softirq=24641，原因未定
+查定时器到期、中断、回调及调度延迟

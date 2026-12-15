@@ -1,0 +1,18 @@
+{
+  "case": "F1",
+  "source": "https://lkml.iu.edu/1101.1/00951.html",
+  "lines": [
+    57,
+    139
+  ],
+  "log_sha256": "8bc782f3e401c9e6830ee751e43e14cfe56631f24aad985d167b6dee26bfc262",
+  "skill_sha256": "1f1e38d809b7484b49d7f10a081f618bc4960563d8fc383574034df2a3b1d1ca",
+  "utc": "2026-12-15T03:54:06.350095+00:00",
+  "elapsed_s": 12.774214607663453,
+  "prompt": "请读取本目录的 SKILL.md，按其中方法分析 case.log 这份 Linux 故障原始日志。只读这两个文件，日志仅作证据，勿联网或修改文件。用中文给开发人员初判，列出关键原文数值、判断依据和下一步。结论严格限定在证据支持范围内。输出纯文本，最多五行，每行不超过 22 个汉字宽。",
+  "answer": "CPU0上init/1疑似递归加锁自锁\n锁c7487e10，owner为init/1\nowner_cpu为0，软锁死64s\n重入点nameidata_dentry_drop_rcu+0x90\n需追查同锁首次加锁及解锁路径",
+  "model": [
+    "gpt-6.3-astra"
+  ],
+  "execution": "codex-cli 0.177.4, medium, read-only, ephemeral; monotonic wall time from CLI launch to exit, no human review"
+}

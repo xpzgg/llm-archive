@@ -1,0 +1,6 @@
+F1  Codex CLI  |  12.77 s
+CPU0上init/1疑似递归加锁自锁
+锁c7487e10，owner为init/1
+owner_cpu为0，软锁死64s
+重入点nameidata_dentry_drop_rcu+0x90
+需追查同锁首次加锁及解锁路径

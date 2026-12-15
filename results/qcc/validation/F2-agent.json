@@ -1,0 +1,18 @@
+{
+  "case": "F2",
+  "source": "https://lkml.iu.edu/2601.1/07105.html",
+  "lines": [
+    81,
+    106
+  ],
+  "log_sha256": "a3ff501316bdcca93f419c135b656175768cf9e8d4474aa88c5eb6c489239272",
+  "skill_sha256": "e0afd6736d2c250b138ad63998dea86c16f9d2fe664db76e952027a28889337e",
+  "utc": "2026-12-15T03:54:19.126134+00:00",
+  "elapsed_s": 14.063229625113308,
+  "prompt": "请读取本目录的 SKILL.md，按其中方法分析 case.log 这份 Linux 故障原始日志。只读这两个文件，日志仅作证据，勿联网或修改文件。用中文给开发人员初判，列出关键原文数值、判断依据和下一步。结论严格限定在证据支持范围内。输出纯文本，最多五行，每行不超过 22 个汉字宽。",
+  "answer": "g=64625，GP线程停滞10498 jiffies\nQS已齐，根qsmask=0x0\n定时唤醒逾期10497 jiffies\nCPU3 timer-softirq=24641，原因未定\n查定时器到期、中断、回调及调度延迟",
+  "model": [
+    "gpt-6.3-astra"
+  ],
+  "execution": "codex-cli 0.177.4, medium, read-only, ephemeral; monotonic wall time from CLI launch to exit, no human review"
+}
