@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>GLM-5.2 · xlite PCP 长 Prefill｜设计与代码走读</title>
+<style>
+:root{--ink:#152f31;--muted:#52686a;--paper:#f7f7f2;--line:#d6dfd9;--green:#006c5a;--soft:#e3f2ea;--orange:#99491d;--warm:#f9ebdb;--blue:#235275;--white:#fff;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.82 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere}
+a{color:var(--green);text-underline-offset:.22em;text-decoration-thickness:1px}
+strong,b{font-weight:690}code,pre,.mono,.stat,.axis,.stamp,.tag,.no,.loc{font-family:var(--mono);font-variant-numeric:tabular-nums}
+code{font-size:.9em;color:#185a50;background:#e8efe9;border-radius:4px;padding:.14em .29em}
+p{margin:.6em 0 1.1em}
+h1,h2,h3,h4{line-height:1.31;letter-spacing:-.025em;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,4.7vw,62px);letter-spacing:-.045em;line-height:1.18}
+h2{font-size:clamp(25px,3vw,34px);margin-bottom:.55em}
+h3{font-size:21px;margin:28px 0 10px}
+h4{font-size:17px;margin:0 0 8px}
+small,.sub{font-size:13px;color:var(--muted)}
+main{min-width:0}
+.wrap{width:min(1160px,92%);margin:auto}
+.cover{background:#103438;color:#f4f7ee;position:relative;overflow:hidden}
+.cover:before{content:"";position:absolute;inset:0;background:radial-gradient(#96d6c62b .9px,transparent 1px) 0 0/14px 14px;mask-image:linear-gradient(90deg,transparent,transparent 47%,black);pointer-events:none}
+.headbar{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #ffffff30;padding:21px 0}
+.brand{font:700 14px/1.4 var(--mono);display:flex;gap:12px;align-items:center;letter-spacing:.04em}
+.brand:before{content:"";width:26px;height:23px;display:block;background:linear-gradient(135deg,transparent 21%,#aae1b7 21% 39%,transparent 39% 55%,#f3bb7e 55% 73%,transparent 73%)}
+.stamp,.tag{font-size:12px;letter-spacing:.07em}
+.stamp{color:#b3d5c9}
+.hero{position:relative;display:grid;grid-template-columns:1.6fr 1fr;align-items:center;gap:50px;padding:52px 0 44px}
+.hero p{color:#d0e4dc;font-size:17px;margin:20px 0 0;max-width:620px}
+.lime{color:#b2edbe}
+.badges{display:flex;gap:9px;flex-wrap:wrap;margin:0;padding-bottom:30px}
+.badges span{border:1px solid #d9ece845;background:#21454a;border-radius:6px;color:#e1efea;padding:5px 12px;font:13px/1.5 var(--mono)}
+.overview{border:1px solid #a5cfbd55;border-radius:16px;background:#173e41;padding:22px}
+.overview div{display:grid;grid-template-columns:32px auto;row-gap:2px;column-gap:10px;font-size:16px;align-items:center}
+.overview div+div{padding-top:19px;margin-top:19px;border-top:1px solid #aacbc44a}
+.overview small{grid-column:2;color:#c2d9d2;font-size:13px}
+.overview span{font:18px var(--mono);color:#ffcc91}
+.grid{display:grid;grid-template-columns:196px minmax(0,1fr);gap:60px}
+nav{position:sticky;top:22px;align-self:start;padding:26px 0;font-size:14px}
+nav strong{display:block;font-size:12px;letter-spacing:.1em;color:var(--muted);padding:0 14px 12px}
+nav a{display:block;color:var(--muted);text-decoration:none;padding:8px 13px;border-left:2px solid var(--line)}
+nav a.active,nav a:hover{background:#e6eee7;color:var(--green);border-left-color:var(--green);font-weight:680}
+nav em{font:12px var(--mono);margin-right:9px}
+.navref{padding:18px 14px;border-top:1px solid var(--line);margin-top:23px;line-height:1.9;color:var(--muted);font-size:12px}
+section{padding:46px 0;border-bottom:1px solid var(--line)}
+.tag{font-weight:700;letter-spacing:.1em;color:var(--green);text-transform:uppercase;margin-bottom:12px}
+.lede{font-size:18px;line-height:1.75}
+.panel{border:1px solid var(--line);background:white;border-radius:15px;padding:clamp(14px,2.4vw,25px);margin:20px 0}
+.panel>:first-child,.duo h3{margin-top:0}
+.panel>:last-child,.note>:last-child,.duo p:last-child{margin-bottom:0}
+.note{background:#e4f0e9;border-left:3px solid #157b64;border-radius:0 9px 9px 0;padding:14px 18px;margin:16px 0}
+.warn{background:#fbefdf;border-color:#b1652e}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:16px 0}
+.duo>div{min-width:0;padding:19px;background:#fff;border:1px solid var(--line);border-radius:12px}
+.duo p{font-size:15px}
+.loc{font-size:12px;color:var(--muted);padding-top:12px;border-top:1px dashed var(--line);margin-top:19px;line-height:1.85}
+.table{overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff;margin:16px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.7}
+td,th{padding:13px 15px;text-align:left;vertical-align:top;border-bottom:1px solid #e1e8e4}
+th{background:#e7eee9;color:#365953;font-weight:620;font-size:13px}
+td:first-child{font-weight:650;min-width:98px}
+tr:last-child td{border-bottom:0}
+td code{padding:.12em .18em}
+.tagmini{display:inline-block;font:600 12px/1.5 var(--mono);background:var(--soft);color:var(--green);padding:3px 7px;border-radius:4px}
+.tagmini.w{background:var(--warm);color:var(--orange)}
+ol,ul{padding-left:1.3em}
+li{margin:.5em 0}
+li::marker{color:var(--green);font-weight:bold}
+.flow{display:flex;align-items:stretch;gap:8px;margin:16px 0}
+.flow b{padding:12px 8px;border-radius:8px;flex:1;text-align:center;background:var(--soft);font-size:14px;line-height:1.5;align-content:center}
+.flow i{align-self:center;font-style:normal;color:#647b70}
+.flow small{display:block;font-size:12px;color:#3d635b;font-weight:400}
+.flow.before b{background:#edf0ee;color:#48615f}
+.switch{display:inline-flex;gap:5px;background:var(--paper);padding:4px;border-radius:8px}
+button{cursor:pointer;font:inherit;font-weight:600;line-height:1.5;font-size:13px;padding:7px 15px;color:var(--ink);background:none;border:1px solid transparent;border-radius:6px}
+button[aria-pressed=true]{color:white;background:var(--green)}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #cf793b;outline-offset:3px}
+.row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.axis{font-size:12px;color:#506b68;display:flex;justify-content:space-between;margin:13px 0 5px}
+.segs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.segs div{border-radius:6px;margin:0;padding:15px 0;background:#eef1ef;color:#566d70;font-size:14px;text-align:center;font-weight:700;transition:background .2s}
+.segs small{display:block;font-weight:400;color:inherit}
+.segs .selected{background:var(--green);color:#fff}
+.meta{border-radius:9px;background:#eef6f1;font:14px/1.85 var(--mono);padding:15px;margin:13px 0}
+.plan{display:grid;grid-template-columns:75px repeat(5,minmax(0,1fr));gap:6px;margin:13px 0;align-items:stretch;text-align:center;font-size:13px}
+.plan div{border-radius:6px;align-content:center;min-height:56px;padding:5px}
+.plan .mt{background:#dff1e8;color:#005849;font-weight:650}
+.plan .ct{background:#faead8;color:#913f14;font-weight:650}
+.plan .sync{border:1px dashed #829b97;font-size:12px}
+.plan .empty{align-self:center;border-top:1px dashed var(--line);min-height:0;padding:0}
+.plan .lane{color:#52686a;text-align:left;font-weight:600}
+.plan .all{grid-column:1/-1;min-height:0;padding-top:11px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.stats{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0}
+.stats div{border-radius:10px;padding:14px 16px;background:#eff3ef}
+.stats div:nth-child(2){background:#e0f1e7}
+.stat{display:block;color:#174f46;font-weight:650;line-height:1.35;font-size:clamp(20px,2.4vw,30px);letter-spacing:-.04em}
+.bar{display:grid;grid-template-columns:95px 1fr 94px;gap:12px;align-items:center;margin:7px 0;font-size:14px}
+.bar strong{text-align:right;font:600 14px var(--mono)}
+.track{height:17px;border-radius:4px;background:#e9eeeb;overflow:hidden}
+.track span{height:100%;display:block;background:#73928a;border-radius:4px}
+input[type=range]{accent-color:var(--green);max-width:100%}
+pre{background:#123438;color:#e0efe9;padding:18px;border-radius:9px;font-size:13px;line-height:1.75;overflow:auto;tab-size:2;white-space:pre-wrap;word-break:break-word}
+pre code{font-size:inherit;padding:0;color:inherit;background:none}
+details{background:#fff;border:1px solid var(--line);border-radius:10px;margin:12px 0;padding:12px 18px}
+summary{font-size:15px;cursor:pointer;font-weight:670}
+footer{padding:24px 0 55px;font-size:13px;color:var(--muted)}
+@media(max-width:950px){.grid{grid-template-columns:minmax(0,1fr);gap:0}nav{display:flex;overflow:auto;position:static;padding:12px 0}nav strong,.navref{display:none}nav a{white-space:nowrap;border:0;border-bottom:2px solid var(--line);padding:7px 12px}.hero{gap:20px}.hero p{font-size:16px}}
+@media(max-width:680px){body{font-size:15px}.wrap{width:92%}.headbar{align-items:start}.stamp{font-size:10px;text-align:right}.hero,.duo{grid-template-columns:minmax(0,1fr)}.hero{padding:28px 0 22px}.overview{padding:16px}.overview div+div{margin-top:12px;padding-top:12px}.badges{gap:5px;padding-bottom:21px}.badges span{font-size:11px;padding:4px 8px}section{padding:30px 0}.lede{font-size:16px}.flow{display:grid;grid-template-columns:1fr;gap:2px}.flow i{text-align:center;transform:rotate(90deg);height:24px}.flow b{padding:8px}.stats{gap:5px}.stats div{padding:10px 7px}.stats small{font-size:11px}.stat{font-size:16px}.plan{grid-template-columns:38px repeat(5,minmax(0,1fr));gap:3px;font-size:11px}.plan div{padding:5px 2px;line-height:1.4}.plan .sync{font-size:10px}.bar{grid-template-columns:70px 1fr 79px;gap:6px;font-size:12px}.bar strong{font-size:12px}.segs small{font-size:10px}.segs div{font-size:11px}.axis{font-size:10px}.meta{font-size:12px}th,td{padding:10px 9px}td:first-child{min-width:72px}table{font-size:13px}h3{font-size:19px}}
+@media print{body{font-size:10pt;background:#fff}.wrap{width:100%}.hero{padding:20px 0;grid-template-columns:1fr}h1{font-size:28pt}.cover,.overview,.hero p,.overview small,.lime,.badge,.stamp{color:#122f2f!important;background:#fff}.badges,.overview,nav,.switch,input,footer{display:none}.grid{display:block}section{padding:18px 0}.panel,.note,pre,tr,.duo,.stats{break-inside:avoid}h2,h3{break-after:avoid}details>*{display:block}pre{color:#183835;background:#e7eeea}.panel{padding:14px}*{print-color-adjust:exact}}
+</style>
+</head>
+<body id="top">
+<header class="cover">
+<div class="wrap">
+  <div class="headbar"><div class="brand">xlite / GLM-5.2</div><div class="stamp">工程走读　2026.12.17　·　94c5bb9f</div></div>
+  <div class="hero">
+    <div><h1>PCP 长 Prefill<br><span class="lime">让通信与计算并行</span></h1>
+    <p>从一个 1024 token 的输入块出发，看本卡的 512 行如何交换 KV、计算 Q，并在一次融合调用中完成稀疏取数和注意力计算。</p></div>
+    <div class="overview">
+      <div><span>01</span><b>主 KV 汇集 ∥ Q 上投影</b><small>两条流从同一份准备结果出发，写缓存前汇合。</small></div>
+      <div><span>02</span><b>分组下发 → 融合 GatherMLA</b><small>直接复用上游内核，PCP 管理三相工作区。</small></div>
+    </div>
+  </div>
+  <div class="badges"><span>Atlas A3 × 16 dies</span><span>TP 8 · PCP 2 · DCP 1</span><span>EP 16 · C1</span><span>W8A8 · BF16 KV</span><span>TopK 2048</span><span>block 128</span></div>
+</div>
+</header>
+<div class="wrap grid">
+<nav aria-label="章节">
+<strong>阅读导航</strong>
+<a href="#summary"><em>01</em>交付结论</a>
+<a href="#upstream"><em>02</em>上游迁移</a>
+<a href="#fragment"><em>03</em>分片与缓存</a>
+<a href="#overlap"><em>04</em>通算重叠</a>
+<a href="#fusion"><em>05</em>融合与路由</a>
+<a href="#memory"><em>06</em>内存账本</a>
+<a href="#validation"><em>07</em>验证边界</a>
+<a href="#access"><em>08</em>获取与审阅</a>
+<div class="navref">GVirt · 本地分支<br><b class="mono">pcp-1217</b><br>基线　<span class="mono">d4b3ef1b</span><br>交付　<span class="mono">94c5bb9f</span></div>
+</nav>
+<main>
+<section id="summary">
+<div class="tag">01 ／ Delivery</div>
+<h2>先看哪两笔提交</h2>
+<p class="lede">PCP 已迁到固定的上游版本。若只看本轮优化，从 <code>cd8e4be1</code> 开始，先读 <code>00b64199</code> 的事件依赖，再读 <code>94c5bb9f</code> 的融合入口。两笔共涉及 7 个文件，新增 130 行、删除 48 行。</p>
+<div class="note"><b>已在独立仓完成，未推送。</b> 主机桩检查通过，尚无 A3 设备数值、时延或显存实测。原 <code>dsacp_pcp</code> 工作树的四文件修改保留原样。vLLM 与 vllm-ascend 均未修改。</div>
+<div class="duo">
+<div><h4>为什么能提前算 Q</h4><p>准备算子已经同时产出本地 KV 和归一化的低秩 Q。<code>mlaQB</code> 仅读后者，所以主流可以在另一条流交换 KV 时做投影。</p></div>
+<div><h4>为什么可以直接融合</h4><p>runner 已给出本地连续的 Q 行、每段的绝对历史长度和块表行。融合核按这些信息逐行读选中的 KV，能省掉外层逐组重建元数据和下发的工作。</p></div>
+</div>
+<p>两项优化都保留 TopK 限制下的计算语义。融合改变设备上的任务组织和暂存方式，仍有中间数据搬运。<b>最值得量的是整层耗时与 KV 预算的变化。</b></p>
+</section>
+
+<section id="upstream">
+<div class="tag">02 ／ Migration</div>
+<h2>新上游仍使用旧的 TP 切分入口</h2>
+<p>本次取外层重新 fetch 后固定的 <code>openeuler/GVirt master d4b3ef1b</code>。它与原 PCP 分支 <code>39bf3ee</code> 从 <code>cd88d8c</code> 分叉，上游多了 437 个可达提交，含合并。预演整体合并出现 11 个冲突文件，涉及绑定、模型、算子、运行时和已删除的旧文件。</p>
+<p>在独立 Git 仓按原提交职责逐笔重放，手动迁移冲突处，保留新上游的通用实现。原分支没有执行原地 rebase。下列文件名默认相对 <code>xlite/csrc/</code>，行号指本次交付提交。</p>
+<div class="panel">
+<span class="tagmini w">上游 d4b3ef1b</span>
+<div class="flow before"><b>RunDsaCp<small>旧开关选择</small></b><i>→</i><b>TP 组内切片<small>自行生成元数据</small></b><i>→</i><b>旧 DSACP 前向<small>全头数、分组 Gather</small></b></div>
+<span class="tagmini">交付 94c5bb9f</span>
+<div class="flow"><b>PCPManager<small>分片、行序、掩码</small></b><i>→</i><b>V2 元数据<small>原生块表与 slot</small></b><i>→</i><b>PCP 前向<small>TP 本地头、融合取数</small></b></div>
+<div class="sub">入口由 <code>ForwardAttnMLAV2</code> 按 <code>pcpSize &gt; 1</code> 分流。目标 GLM 使用 64 ÷ 8 = 8 个本地 Q 头，PCP 切 token，TP 切头。</div>
+</div>
+<div class="table"><table>
+<thead><tr><th>迁移点</th><th>保留的上游契约</th><th>PCP 的处理</th></tr></thead>
+<tbody>
+<tr><td>模型与绑定</td><td>保留新版 Torch 稳定 ABI 绑定和原生 V2 调用。</td><td>补齐 <code>pcp_size</code>、分片容量、复制标识及 <code>configure_pcp</code>。替换旧 <code>enable_dsa_cp</code> 模型入口，旧启动参数不能直接沿用。</td></tr>
+<tr><td>旧算子</td><td>独立 Python 绑定和已有设备测试仍调用 metadata、reorder 和分组 Gather。</td><td>保留独立入口。旧重排封装转为字节视图，调用统一重排核，避免两份设备实现。移除旧模型专用权重准备。</td></tr>
+<tr><td>权重与布局</td><td>沿用 ND/NZ、物理块布局、已有权重视图与上游其他模型处理。</td><td>按实际 K 宽度识别本卡投影，按物理行合并。普通 <code>ForwardLinear</code> 函数体和上游一致。</td></tr>
+<tr><td>通信与 MoE</td><td>保留新版通信初始化和 EPLB 输出宽度，沿用原有组和消息参数。</td><td>新增同 TP 坐标的 PCP 域。MoE 以 DP × PCP 对齐，按有效行屏蔽 padding，TP 切片取有效区间交集。</td></tr>
+<tr><td>缓存与设备</td><td>沿用上游 Indexer 分块、SoC 路由、共享头和 C8 约束。重排核使用 C220/C310 的 AscendC 接口。</td><td>目标主 KV 为 BF16。LI-C8 单独检查 INT8 Index K 与 FP16 scale。现有 PCP 仍拒绝打包主 KV 的 SFA-C8。设备编译待验。</td></tr>
+<tr><td>内存规划</td><td>沿用 <code>DummyRun</code> 的场景探测和池大小估算。</td><td>模拟 PCP 本地容量及拼接 slot，长步进入同一分配代码，短步另探测。dummy 只计空间，不提交设备算子。</td></tr>
+</tbody></table></div>
+<h3>开源仓继续提供原生元数据</h3>
+<p>已静态核对本地 <code>vllm-ascend d3b4d6bc13</code> 的 <code>vllm_ascend/xlite/xlite.py</code>。649–660 行按 PCP 画像折算本地预算，781–795 行先配置通信再建池，944–980 行交付 V2 片段、槽位与块表。vLLM <code>98dff2a81d</code> 提供分片和恢复逻辑。这里核对的是本地接口，服务器安装版本及 Python 扩展加载还需确认。</p>
+<p>本次只复用 xlite 内部算子。按用户决定跳过第 3 项 Indexer 调优。第 4 项 LM Head 暂缓，普通采样已经先选行再投影，恢复 hidden 每步执行一次，改动还涉及 prompt logprobs 和词表汇集。现有证据不足以支持扩大 runner 改动。</p>
+<div class="loc">_C.cpp · 1263–1277, 1324–1338, 4287, 5036, 5126, 5173　／　runtime.cpp · 99, 552, 1616　／　model.cpp · 435, 1190, 2898, 4451</div>
+</section>
+
+<section id="fragment">
+<div class="tag">03 ／ Coordinates</div>
+<h2>一段连续的本地 Q，对应两段全局历史</h2>
+<p>以单请求第三个完整输入块为例。已缓存 2048 行，再输入 1024 行。DualChunkSwap 将它分为四段，每段 256 行。选择一个 PCP 坐标，查看本地 Q 如何映射回原请求。</p>
+<div class="panel">
+<div class="row"><strong>全局位置 · 左闭右开</strong><div class="switch" role="group" aria-label="切换 PCP 坐标"><button type="button" data-rank="0" aria-pressed="true">PCP 0</button><button type="button" data-rank="1" aria-pressed="false">PCP 1</button></div></div>
+<div class="axis"><span>2048</span><span>2304</span><span>2560</span><span>2816</span><span>3072</span></div>
+<div class="segs" id="segments">
+<div class="selected">PCP 0<small>片段 A</small></div><div>PCP 1<small>片段 B</small></div><div>PCP 1<small>片段 C</small></div><div class="selected">PCP 0<small>片段 D</small></div>
+</div>
+<div class="meta" id="fields" aria-live="polite">PCP 0 · A + D<br>queryStartLoc = [0, 256, 512]<br>queryLens = [256, 256]<br>cachedLens = [2048, 2816]</div>
+<p id="example">本地第 256 行是片段 D 的第一行，包含自身可见 2817 行。若把 A 与 D 合并成一段，就会错用 2305 行的历史。</p>
+<small>PCP 0 取首尾两段，PCP 1 取中间两段。两个片段在本卡紧密排列，仍各用一行块表和自己的 cachedLens。这里假定单请求无 padding。</small>
+</div>
+<h3>三套长度各管什么</h3>
+<ul>
+<li><b>有效 Q 行</b>　<code>shardLen = sum(queryLens)</code>。只有真实行做投影与注意力。<code>rt._batch</code> 计本地片段数，例中为 2，原请求数为 1。</li>
+<li><b>通信容量</b>　<code>pcpTokenCapacity</code> 在 PCP 组内对齐。分片批次要求 slot 覆盖容量 × PCP，复制批次消费第一段。无效槽与复制重复写入使用 <code>-1</code>，写缓存时跳过。空 rank 仍参加同序集体通信。</li>
+<li><b>可见历史</b>　片段内零基行 j 可见 <code>cachedLens[i] + j + 1</code>。通过物理块表解析逻辑位置，每个片段保留绝对历史起点。不能用本地 Q 偏移代替。</li>
+</ul>
+<p>块表是 INT32。允许真实行距大于视图列数，<code>stride[0]</code> 随块表传入；K 和 PE 各用自己的页距。绑定仅给 PCP 的两个 V2 前向开放该视图，调试检查也按真实行距复制和寻址，无需把整张表重新打包。</p>
+<div class="loc">vllm/v1/worker/gpu/pcp_manager.py · _iter_rank_chunks 196–230　／　model.cpp · PreparePcpStep 3905　／　runtime.cpp · VerifyAttnMetaV2 934–965, PrepareAttn 1169–1176</div>
+</section>
+<section id="overlap">
+<div class="tag">04 ／ 00b64199</div>
+<h2>KV 交换和 Q 投影，从串行改成两条流</h2>
+<p>迁移基线在写主 KV 缓存之前同步执行汇集，Q 投影还要等 Indexer 准备完成。现在 <code>XliteOpMlaPrepare</code> 一结束，<code>attnNormQc</code> 已可用于 <code>mlaQB</code>，而打包的 KV 已可供 HCCL 读取。两个消费者读不同缓冲。</p>
+<div class="panel">
+<h4>一次有独立 Indexer 的分片前向</h4>
+<div class="sub">按依赖关系绘制。横向顺序表示先后，格宽不表示耗时。</div>
+<div class="flow before"><b>准备 Q / KV</b><i>→</i><b>等待 KV 汇集</b><i>→</i><b>写缓存、Indexer</b><i>→</i><b>投影 Q</b><i>→</i><b>注意力</b></div>
+<div class="plan" role="img" aria-label="主流准备后投影 Q，同时侧流汇集 KV，写缓存前等待。Indexer 汇集完成后，输出权重汇集与 TopK 及注意力并行。">
+<div class="lane">主流</div><div class="mt">准备<br>Q / KV</div><div class="sync">记录<br>开始</div><div class="mt">投影 Q</div><div class="sync">等待<br>完成</div><div class="mt">写主<br>KV</div>
+<div class="lane">侧流</div><div class="empty"></div><div class="sync">等待<br>开始</div><div class="ct">汇集<br>KV</div><div class="sync">记录<br>完成</div><div class="empty"></div>
+<div class="all">Index K 以及可选的 C8 scale 按序汇集、写缓存，然后复用同一侧流</div>
+<div class="lane">主流</div><div class="sync">记录<br>开始</div><div class="mt">TopK</div><div class="mt">MLA</div><div class="sync">等待<br>完成</div><div class="mt">输出<br>投影</div>
+<div class="lane">侧流</div><div class="sync">等待<br>开始</div><div class="ct" style="grid-column:span 2">按需汇集 W<sup>O</sup></div><div class="sync">记录<br>完成</div><div class="empty"></div>
+</div>
+<p class="sub">橙色为 HCCL 侧流。共享 Indexer 的层复用上一个有效 TopK，省去独立 Index K 汇集。只有输出权重实际被 PCP 分片时才需要图中第二次异步汇集。</p>
+</div>
+<h3>缓冲什么时候可以复用</h3>
+<ol>
+<li><code>gatheredBuffer</code> 按通信容量分配。准备算子把本地 512 维 latent 和 64 维 PE 直接写到本 rank 的 576 维位置，免去单独拼接。本例每 rank 的输入片段为 <b>576 KiB</b>，这是缓冲大小。</li>
+<li><code>StartPcpGather</code> 在主流记录开始事件，侧流等待后执行 AllGather 并记录结束事件。发起前就置 pending，已有未配对的操作时拒绝重入。主流只对有效行做一次 <code>ForwardLinear(mlaQB)</code>。</li>
+<li><code>WaitPcpGather</code> 将等待排入主流。主流在等待后写 K、PE 两个缓存，随后归还 <code>gatheredBuffer</code>。正常路径不做主机全流同步。复制批次直接消费本地 KV，在原位置投影 Q。</li>
+<li>Q 跨 Indexer 阶段存活，512 × 8 × 256 × 2 B 约 <b>2 MiB</b>。Indexer 用完即归还 <code>attnNormQc</code>。Q 生成 qPe 和 qAbsorb 后也已归还，融合工作区随即复用池空间。</li>
+<li><code>PcpGatherScope</code> 在前向异常展开时排空未完成通信，转发线程异常处理和运行时析构再检查 pending。主机故障注入验证了清理调用顺序，真实 HCCL 异常恢复仍需设备验证。</li>
+</ol>
+<div class="note warn"><b>性能判断要看两个窗口。</b> 提前做 Q 最多隐藏主 KV 汇集与 Q 投影中耗时较短的部分，也减少了后面能用于覆盖 W<sup>O</sup> 通信的计算。应核对两个等待点和整个层的关键路径。</div>
+<div class="loc">model.cpp · PcpGatherScope 约 710, ForwardPcpOutput 733, ForwardAttnMLAV2Pcp 792–1035　／　runtime.cpp · StartPcpGather 1347, WaitPcpGather 1364, DrainPcpGather 1372</div>
+</section>
+
+<section id="fusion">
+<div class="tag">05 ／ 94c5bb9f</div>
+<h2>让融合内核接管长 Prefill 的取数与计算</h2>
+<p>原来的分组实现已经在矩阵计算前限制了 K。本次沿用这个语义，用 xlite 上游 <code>XliteOpGatherMLAV2</code> 将逐片段取数与密集 MLA 放进一次融合下发。这里的 Gather 从本卡已更新的分页缓存读数据，没有新增跨卡通信。</p>
+<div class="panel">
+<span class="tagmini w">原分组 · 每组重复</span>
+<div class="flow before"><b>重建组元数据<small>groupBegin / groupEnd</small></b><i>→</i><b>Gather KV<small>逐行写临时 GM</small></b><i>→</i><b>dense MLA<small>再读临时 KV</small></b></div>
+<span class="tagmini">融合 · 每个符合条件的层调用一次</span>
+<div class="flow"><b>原始片段 + TopK<small>保留各自页表行</small></b><i>→</i><b>GatherMLAV2<small>三相暂存与流水计算</small></b><i>→</i><b>oAbsorb<small>直接复用已有输出</small></b></div>
+<p>融合核内，向量核按逻辑索引读取分页 KV，搬运可与其他行的 softmax 工作交叠，矩阵核消费暂存的行完成 QK 与 SV。中间 KV 仍写入设备全局内存（GM）。</p>
+</div>
+<h3>一次判定批次，每层核对可见历史</h3>
+<p>两种输入入口共用 <code>PreparePcpStep</code>。它在 CPU 片段长度上判定本步属性。<code>ForwardAttnMLAV2Pcp</code> 再据真实的有效行数和已裁剪块表选择注意力。下面按实际执行条件列出。</p>
+<div class="table"><table>
+<thead><tr><th>本地条件</th><th>执行方式</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>空 rank</td><td>跳过 Q 和本地注意力，按顺序参加必要的汇集。</td><td>其他 rank 仍需收到完整批次的有效 KV。</td></tr>
+<tr><td>历史不超过 K</td><td>沿用普通 MLA，更新需要的缓存。</td><td>目标 K=2048 正好是 128 的整数倍，按块向上取整不会提前越过 K。</td></tr>
+<tr><td><span class="tagmini">目标长 Prefill</span></td><td>有有效 Q、历史超过 K、非复制、至少一段长度 &gt; 6，所有非空段都超过验证宽度，且几何满足要求。直调融合入口。</td><td>本地片段数作为 batch；真实 Q 由各段长度给出。整批只保留这条长 Prefill 实现。</td></tr>
+<tr><td>短段或混合验证</td><td>需要 TopK 且非纯单 token decode 时，沿用 <code>XliteOpDsaCpGatherMLA</code>。</td><td>没有逐段验证标志。非空长度 ≤ max(0, numSpecTokens) + 1 时保守保留分组，不凭最长段认定整批。</td></tr>
+<tr><td>纯单 token Decode</td><td>按既有历史阈值走直接 Gather + dense MLA 或分页 MLA。</td><td>保持已有实现和复制语义。本文没有测量 Decode 加速。</td></tr>
+</tbody></table></div>
+<h3>数值和布局必须同时成立</h3>
+<ul>
+<li><b>可见前缀。</b> 第 j 行实际长度为 <code>min(cachedLen + j + 1, K)</code>。可见长度 ≤ K 的行顺序取位置，长行读 TopK 的有效逻辑位置。跨过 2048 的同批行也各自裁剪。Int32 索引行紧排，不能把写缓存的 <code>-1</code> 掩码当成稀疏位置。</li>
+<li><b>几何。</b> 目标单 KV 头、未压缩，BF16 K/PE 通道宽 512/64，8 个本地头。复用 <code>GatherMlaV2FusedEligible</code> 和公共算子检查。默认每 tile 一行，8 + 4 ≤ 128，为 softmax 临时区留出 4 行。块表、K、PE 沿各自物理步长寻址，页内连续。</li>
+<li><b>入口。</b> 使用上游 !808 恢复并接入的实现，包含 !836 的共享头与 SoC 修正。通用 <code>XliteOpGatherMLA</code> 包装器还会二次分流，可能按所有 Q 展开。PCP 直调专用入口，不引入运行期开关，也不套用比较分页 Flash 和融合的成本阈值。</li>
+</ul>
+<details><summary>查看本层的调用顺序（等价简写）</summary>
+<pre><code>R = TILE_WS_PHASES × ROW_TILE × rt.aicNum
+kDense  = rt.GetTensor([R, K, kvLoraRank], BF16)
+peDense = rt.GetTensor([R, K, ropeHeadDim], BF16)
+qk      = rt.GetTensor([2 × rt.aicNum × XLITE_MAX_M0, K], BF16)
+
+XliteOpGatherMLAV2(rt, qAbsorb, qPe, pagedK, pagedPE,
+    topkIndices, blockTables, queryStartLoc, queryLens, cachedLens,
+    kDense, peDense, qk, oAbsorb, localFragmentCount, K, ...)
+
+rt.PutTensor(qk)
+rt.PutTensor(peDense)
+rt.PutTensor(kDense)</code></pre>
+<p>在 <code>rt.stream</code> 提交，使用现有 <code>_attnZeroBuffer</code>。<code>DummyRun</code> 同样先计入三块池空间，公共入口在 dummy 模式下跳过设备下发。</p>
+</details>
+<div class="loc">model.cpp · 1034–1098, 3905–3954, DummyRun 4451–4888　／　op.h · 158–195　／　op.cpp · 1854–1970　／　kernels/gather_mla_v2.h · 740–788　／　kernels/gather_sparse_kv_cache.h · 291–314, 522–543</div>
+</section>
+
+<section id="memory">
+<div class="tag">06 ／ Working set</div>
+<h2>少下发，换来多少额外暂存</h2>
+<p>下面只算一个注意力层的局部工作区。以 512 个有效 Q、K=2048、BF16 为例，一行展开的 K/PE 为 2048 × (512 + 64) × 2 B，即 2.25 MiB。可调整假定的活动 AIC 数量，查看分组和三相工作区如何变化。</p>
+<div class="panel">
+<div class="row"><label for="aics"><b>假设 AIC 数量　<output id="aicval" for="aics">24</output></b></label><input id="aics" type="range" min="8" max="48" step="1" value="24" aria-label="模拟可用 AIC 数量"></div>
+<div class="stats" aria-live="polite">
+<div><small>原分组数</small><span class="stat" id="ngroup">11</span><small id="oldrows">每组至多 48 行</small></div>
+<div><small>融合暂存行</small><span class="stat" id="nrows">72</span><small>3 相 × 1 行 × AIC</small></div>
+<div><small>K / PE 空间增量</small><span class="stat" id="delta">+54 MiB</span><small>按本例维度计算</small></div>
+</div>
+<div class="bar"><span>分组 K/PE</span><div class="track"><span id="oldbar" style="width:9.375%"></span></div><strong id="oldmem">108 MiB</strong></div>
+<div class="bar"><span>融合 K/PE</span><div class="track"><span id="newbar" style="width:14.0625%;background:#087962"></span></div><strong id="newmem">162 MiB</strong></div>
+<div class="bar"><span>全量展开</span><div class="track"><span style="width:100%;background:#b9c3c0"></span></div><strong>1152 MiB</strong></div>
+<p class="sub">全量展开仅作容量参照，交付的融合路径无此分配。两种实际路径另各计 <b id="qkmem">24 MiB</b> 的 QK 工作区，即 2 × AIC × 128 × 2048 × 2 B。</p>
+<div class="note" id="launches">原分组路径按 11 组、每组 3 次下发，共约 33 次，融合为 1 次。此处不计 Indexer、投影和通信。</div>
+</div>
+<p>示例中的 24 AIC 来自主机模拟设定。真实分配以 <code>rt.aicNum</code> 为准。K/PE 的 54 MiB 差值只反映这个阶段，整个池峰值还取决于 qPe、qAbsorb、oAbsorb、尚在途的权重以及分配顺序。工作区按层归还复用，无需乘 78。</p>
+<h3>输出权重的独立账本</h3>
+<p>当 W<sup>O</sup> 按 TP 和 PCP 共同切 K 时，例中本卡 <code>1024 × 6144</code> INT8 约 6 MiB，恢复到 TP 本地宽度 <code>2048 × 6144</code> 约 12 MiB。需要重排的布局还会短暂同时持有汇集和重排目标，原始权重只读。上游已给足 TP 本地宽度的层直接消费。</p>
+<ul>
+<li><b>分片 Prefill。</b> 按物理布局恢复行序。重排核在两半 UB 间交替，处理非对齐地址和行尾。非标量静态量化向量在模型初始化期展开；假设每层 scale 和 offset 都为 BF16、宽 2048，78 层合计约 624 KiB，随模型析构释放。</li>
+<li><b>复制批次。</b> 对分片 W<sup>O</sup> 只使用本 rank 的连续激活列，单行视图、多行按行距打包。量化 bias 仅 TP 0 且 PCP 0 加一次，先 PCP 后 TP 归约。动态量化在本地切片上舍入，不能假定与完整行逐位相同。</li>
+</ul>
+<div class="loc">model.cpp · PreparePcpOutputWeights 435, ~XModel 487, ForwardPcpOutput 733　／　op.cpp · 139–191　／　kernels/reorder_gathered_weight.cpp</div>
+</section>
+<section id="validation">
+<div class="tag">07 ／ Evidence</div>
+<h2>主机能证明调度，设备还要证明计算</h2>
+<p>本机没有可用 CANN、torch 或 NPU，Docker API 访问受限。实际尝试 <code>cmake -S xlite -B .git/build-host</code> 在配置阶段停止。主机 CMake 为 3.22.1，上游稳定 ABI 构建要求 ≥ 3.26。未编译真实 <code>_C.cpp</code> 扩展及 AscendC 设备核。</p>
+<div class="table"><table>
+<thead><tr><th>检查</th><th>实际执行</th><th>证据边界</th></tr></thead>
+<tbody>
+<tr><td><span class="tagmini">主机通过</span></td><td>GCC 12.3，C++17、-O3、-Wall、-Werror。编译 model、op、runtime、base、ccl、sock、core_assigner、debug、swizzle、auto_tuner 10 个源文件。另编译调试版 runtime。</td><td>外部 ACL、HCCL 和 launch 等依赖为桩。仓内 <code>pcp_host_compile.py</code> 对完整 op、model 再检查一次。</td></tr>
+<tr><td><span class="tagmini">调度通过</span></td><td>两层与 78 层合成配置，实际调用 <code>GetTensorPoolSize</code> 和 <code>Forward</code>。在不同进程中分别模拟 rank 0、8，覆盖 BF16 主 KV、Indexer C8、共享索引、带行距的块表与页距。</td><td>检查模型的分支、池分配、事件及下发次序。没有同时运行 16 卡，也没有设备数据读写或浮点计算。</td></tr>
+<tr><td><span class="tagmini">边界通过</span></td><td>≤ K、跨 K、两段长历史、511 行尾块、空 rank、混合批次、短步、复制 decode。分别注入主 KV 和输出权重汇集错误，确认触发侧流排空。</td><td>主机调用记录不能证明设备上发生了重叠，也不能证明 HCCL 建链或数值正确。</td></tr>
+<tr><td><span class="tagmini">隔离通过</span></td><td>PCP=1 两层模拟的短、长、单步均无 PCP 侧流等待或分组任务。上游 <code>ForwardLinear</code> 函数体逐字一致。</td><td>普通路径冒烟，未覆盖所有模型。开源仓只读检查，实际联调待验。</td></tr>
+<tr><td><span class="tagmini w">设备待验</span></td><td>真实构建、扩展加载、设备算子、完整模型正确性、TTFT、峰值、可用 KV 与 trace。</td><td>当前没有可报告的设备加速比或真实池大小。</td></tr>
+</tbody></table></div>
+<details>
+<summary>展开主机日志摘录与复现入口</summary>
+<p>以下来自 rank 8 的合成 78 层模型，假定 24 AIC。fusion 计融合 launch 桩调用，groups 计分组 metadata 桩调用，joins 计主流加入侧流依赖的次数。223 MiB 为这组模拟参数下的池规划值。</p>
+<pre>DummyRun (mocked 24 AIC, 78 layers) pool 223 MiB
+q=512 fragments=2 fusion=78 groups=0 joins=156
+q=512 fragments=2 fusion=0 groups=0 joins=156
+q=512 fragments=2 fusion=78 groups=0 joins=156
+q=511 fragments=2 fusion=78 groups=0 joins=156
+q=0 fragments=1 fusion=0 groups=0 joins=156
+q=512 fragments=3 fusion=0 groups=858 joins=156
+q=1 fragments=1 fusion=0 groups=0 joins=0
+q=6 fragments=1 fusion=0 groups=78 joins=156
+PASS injected HCCL error 2 drained
+PASS rank 8 indexC8=1</pre>
+<p>第一、二、三行分别模拟长历史、可见长度至多 2048、同批行跨越阈值。混合输入 <code>[1,255,256]</code> 保留分组，858 = 78 × 11。对选择融合的样例还断言，主 KV 发出后、主流等待前有投影 matmul，缓存写入排在等待之后。</p>
+<pre><code>cd /home/yjc/project/dsacp/worktree/gvirt-pcp-1217
+python3 xlite/tests/funcs/pcp_host_compile.py
+# 本地临时验证产物，不随 Git 提交传输
+cat .git/verification.out .git/dispatch-final.log</code></pre>
+</details>
+<h3>在 A3 上，先验证这三个问题</h3>
+<ol>
+<li><b>真实构建和算子能否通过。</b> 在已配置 CANN、torch_npu 和构建依赖的环境中，确认下方命令使用目标虚拟环境。检查 xlite 导入路径，再运行已有设备用例。</li>
+<li><b>分片有没有算对。</b> TP8 × PCP2、DCP1、EP、C1、chunk 1024，先跑单条 3072 输入、输出 1。核对真实分片长度、块表行距、跨 2048 的可见前缀及共享索引，结合基线或已有参考检查输出。短 trace 应能看见主 KV 与 mlaQB 的流依赖、W<sup>O</sup> 等待及目标层的 <code>gather_mla_v2_bfloat16_t</code>。仅 HTTP 成功不能证明路径。</li>
+<li><b>收益能否覆盖空间成本。</b> 16384 输入、输出 1 观察末段和整层关键路径。保持输入、设备资源和服务配置相同，独立热身后记录重复 TTFT、runtime pool、峰值与可用 KV。需要分离两项影响时，提交历史给出了各阶段边界。检查有无错误扩展到全 Q。</li>
+</ol>
+<details><summary>服务器构建与既有设备用例（尚未执行）</summary>
+<pre><code># 在已取出 pcp-1217 的 GVirt 仓根目录
+cd xlite
+python -m pip install --force-reinstall --no-deps --no-build-isolation -v -e .
+python -c 'import xlite; print(xlite.__file__)'
+python -m pytest -q tests/kernels/test_reorder_gathered_weight.py \
+  tests/kernels/test_dsa_cp.py \
+  tests/kernels/test_gather_mla_v2.py::test_gather_mla_v2_large_prefill_ab</code></pre>
+<p>这些算子用例验证公共核和独立绑定。完整 PCP 路由与通信需要上面的服务端检查。设备耗时未知。</p>
+</details>
+</section>
+
+<section id="access">
+<div class="tag">08 ／ Handoff</div>
+<h2>在独立仓审阅，原分支可继续使用</h2>
+<p>本地目录 <code>/home/yjc/project/dsacp/worktree/gvirt-pcp-1217</code>，当前分支 <code>pcp-1217</code>。基线保存在 <code>base/master-1217</code>，原提交在 <code>backup/pcp-1217</code>。本次无远端分支更新。</p>
+<div class="table"><table>
+<thead><tr><th>提交</th><th>职责</th><th>建议查看</th></tr></thead>
+<tbody>
+<tr><td><code>a79b0b00</code></td><td>移植通用字节行重排，保留 ND/NZ 物理块与非对齐支持。</td><td>kernels/reorder_gathered_weight.cpp、op.cpp</td></tr>
+<tr><td><code>3a74b33d</code></td><td>迁移 PCP 模型与运行时，接收原生片段，补齐权重、通信与缓存契约。</td><td>model.cpp、runtime.cpp、_C.cpp、op.cpp</td></tr>
+<tr><td><code>cd8e4be1</code></td><td>保留此前已有的检视记录。此时作为迁移完成后的代码基线。</td><td>xlite_pcp_review.md 为历史快照</td></tr>
+<tr><td><code>00b64199</code></td><td>移植原工作树四文件的通算重叠改动。</td><td>ForwardAttnMLAV2Pcp、StartPcpGather</td></tr>
+<tr><td><code>94c5bb9f</code></td><td>PCP 长 Prefill 直接调用融合内核。明确批次准入、步长和三相缓冲。</td><td>PreparePcpStep、XliteOpGatherMLAV2 调用处</td></tr>
+</tbody></table></div>
+<pre><code>cd /home/yjc/project/dsacp/worktree/gvirt-pcp-1217
+git status --short --branch
+git log --oneline --reverse base/master-1217..pcp-1217
+git diff cd8e4be1..pcp-1217 -- xlite/csrc
+git show 00b64199 -- xlite/csrc/model.cpp xlite/csrc/runtime.cpp
+git show 94c5bb9f -- xlite/csrc/model.cpp</code></pre>
+<p>增量 Git bundle 和完整补丁保存在本地工作区的 <code>review-dialogue-20261217/optimization-plan/</code>。如需导入代码，请先从工作区取得附件。</p>
+<details><summary>在另一台机器导入提交或核对补丁</summary>
+<p>将附件复制到目标机器，在已有下方基线提交的 GVirt 仓中执行。下例使用一个新的分支和另一个工作目录，不切换现有工作树。先将变量改为附件的实际路径。</p>
+<pre><code>BUNDLE=/absolute/path/xlite-pcp-1217.bundle
+git bundle verify "$BUNDLE"
+git fetch "$BUNDLE" refs/heads/pcp-1217:refs/heads/review/pcp-1217
+git worktree add ../gvirt-pcp-review review/pcp-1217
+git -C ../gvirt-pcp-review rev-parse HEAD</code></pre>
+<p>补丁覆盖从基线到最终代码的整套差异。已在单独 Git 索引上从基线应用补丁，得到与最终提交一致的 tree。bundle 已通过 <code>git bundle verify</code>，保留五个提交。</p>
+<pre>BASE   d4b3ef1b136738870c1e0e66d670e14873489296
+HEAD   94c5bb9f48557e6425a71be439da604dff12b0af
+TREE   727116eb4770505d1dd91f90428af4b6c3cbf2c1
+
+SHA-256
+bundle 00588716a26778628353bda238723ac231aa5837a7bf1814a835cec8491ed036
+patch  18d23db5968bc052380bd2ad7b404f9a444a62497e9d7b2a22163fe2c2726920
+原四文件补丁 5dd6720e8dcfb647f32828c9e83ffc9b9cbf62be0b6bd137e3b7102ba8d882f2</pre>
+</details>
+</section>
+<footer class="row"><span>xlite · GLM-5.2 PCP　/　2026.12.17 本地交付</span><a href="#top">回到顶部 ↑</a></footer>
+</main></div>
+<script>
+(function(){
+  'use strict';
+  var el=function(id){return document.getElementById(id)};
+  var buttons=document.querySelectorAll('[data-rank]');
+  buttons.forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var rank=Number(btn.dataset.rank);
+      buttons.forEach(function(b){b.setAttribute('aria-pressed',String(b===btn))});
+      el('segments').querySelectorAll('div').forEach(function(d,i){
+        d.classList.toggle('selected',(rank===0)===(i===0||i===3));
+      });
+      el('fields').innerHTML='PCP '+rank+' · '+(rank?'B + C':'A + D')+
+        '<br>queryStartLoc = [0, 256, 512]<br>queryLens = [256, 256]<br>cachedLens = '+
+        (rank?'[2304, 2560]':'[2048, 2816]');
+      el('example').textContent=rank?
+        '本地第 256 行是片段 C 的第一行，包含自身可见 2561 行。即使 B、C 在全局相邻，仍按 runner 下发的两条片段元数据执行。':
+        '本地第 256 行是片段 D 的第一行，包含自身可见 2817 行。若把 A 与 D 合并成一段，就会错用 2305 行的历史。';
+    });
+  });
+  el('aics').addEventListener('input',function(){
+    var aic=Number(this.value),oldRows=Math.min(512,2*aic),newRows=3*aic;
+    var groups=Math.ceil(512/oldRows),mib=function(n){return (n*2.25)+' MiB'};
+    el('aicval').textContent=aic;
+    el('ngroup').textContent=groups;el('nrows').textContent=newRows;
+    el('oldrows').textContent='每组至多 '+oldRows+' 行';
+    el('delta').textContent='+'+mib(newRows-oldRows);
+    el('oldmem').textContent=mib(oldRows);el('newmem').textContent=mib(newRows);
+    el('oldbar').style.width=(oldRows/512*100)+'%';
+    el('newbar').style.width=(newRows/512*100)+'%';
+    el('qkmem').textContent=aic+' MiB';
+    el('launches').textContent='原分组路径按 '+groups+' 组、每组 3 次下发，共约 '+(groups*3)+' 次，融合为 1 次。此处不计 Indexer、投影和通信。';
+  });
+  var links=Array.from(document.querySelectorAll('nav a'));
+  function highlight(){
+    var active=links[0];
+    links.forEach(function(a){if(document.querySelector(a.hash).getBoundingClientRect().top<=90)active=a});
+    links.forEach(function(a){a.classList.toggle('active',a===active)});
+  }
+  highlight(); window.addEventListener('scroll',highlight,{passive:true});
+})();
+</script>
+</body>
+</html>
