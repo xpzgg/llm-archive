@@ -1,43 +1,122 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DSA CP 接入 PCP 设计与性能问题</title>
+<title>Xlite PCP 适配设计</title>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#182e44;background:white;font:clamp(16px,1.45vw,19px)/1.68 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}main{max-width:1050px;padding:4% 5% 6%;margin:auto}h1,h2,h3{line-height:1.35;letter-spacing:-.025em}h1{font-size:2em;margin:0 0 .3em}header{color:#506477;font-size:.92em}h2{font-size:1.5em;margin:1.5em 0 .7em;border-top:2px solid #18344d;padding-top:.65em}h3{font-size:1.12em;margin:1.25em 0 .35em}p{margin:.35em 0 .7em}b,h2 span{color:#007464}h2 span{margin-right:.6em;font:600 .8em monospace}table{border-collapse:collapse;width:100%;font-size:.94em;margin:.85em 0}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #d8e1e6;padding:.65em .75em}th{background:#eaf0f5}td:first-child{width:19%;font-weight:600}table.ranks td,table.ranks th{text-align:center;vertical-align:middle;padding:.48em .15em}table.ranks td:nth-child(2){color:#006556;background:#dcf3ec;font-weight:bold}article{break-inside:avoid}article+article{border-top:1px solid #d8e1e6;margin-top:1em}article h3{margin-top:.9em}article p{margin:.25em 0}article b{display:inline-block;min-width:4.9em}article p:last-child b{color:#ae521b}code{font: .91em monospace;overflow-wrap:anywhere}@media(max-width:650px){main{padding:6% 4%}h1{font-size:1.55em}table{font-size:.86em;overflow-wrap:anywhere}td,th{padding:.45em .35em}.ranks{font-size:.76em}}@media print{main{max-width:none;padding:0}body{font-size:11pt}tr,h2,h3{break-inside:avoid}h2,h3{break-after:avoid}}
-.compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:1em 0;break-inside:avoid}.compare svg{display:block;width:100%;background:#f6f9fb;border:1px solid #dce6eb;border-radius:12px}.compare text{font:500 16px system-ui,"PingFang SC","Microsoft YaHei",sans-serif;text-anchor:middle;fill:#18344d}.compare .head{font-size:18px;font-weight:700}.compare .hot{fill:#954008;font-weight:650}.compare .cool{fill:#006557;font-weight:650}@media(max-width:720px){.compare{grid-template-columns:1fr}.compare svg{max-width:440px;margin:auto}}</style></head><body><main>
-<h1>DSA CP 接入 PCP 设计与性能问题</h1>
-<header>GLM-5.2　·　16 卡　·　PCP 2 × TP 8 × DP 1　·　纯 Prefill</header>
-<h2><span>01</span>当前设计</h2>
-<h3>Token 与权重分布</h3>
-<p>Xlite 复用 vLLM 的 PCPManager 切分 Token。以一条 8192 Token 的请求为例，按顺序等分为 A、B、C、D 四段，首尾配对，平衡因果注意力的计算量。</p>
+*{box-sizing:border-box}body{margin:0;color:#1a334b;font:clamp(16px,1.45vw,19px)/1.7 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}main{max-width:1100px;padding:3.4em 5% 5em;margin:auto}h1,h2,h3{line-height:1.34;letter-spacing:-.025em;margin:0}h1{font-size:2em}header{margin:.5em 0;color:#49657c;font-size:.88em}h2{font-size:1.48em;margin:1.65em 0 .7em;padding-top:.75em;border-top:2px solid #173958}h2 span,b{color:#007460}h2 span{font:600 .79em monospace;margin-right:.7em}h3{font-size:1.12em;margin:1.25em 0 .4em}p{margin:.42em 0 .75em}code{font:.9em ui-monospace,monospace;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;margin:.9em 0;font-size:.925em}td,th{padding:.63em .8em;vertical-align:top;border-bottom:1px solid #d8e1e6;text-align:left}th{background:#eaf0f6}td:first-child{width:20%;font-weight:650}table.ranks :is(td,th){padding:.42em .2em;text-align:center;vertical-align:middle}.ranks :is(td,th):nth-child(2){background:#d8f3eb;color:#006556;font-weight:700}figure{margin:1em 0;display:grid;grid-template-columns:1fr 1fr;gap:14px;break-inside:avoid}svg{display:block;width:100%;background:#f7fafc;border:1px solid #dce5ed;border-radius:12px}text{font:500 16px system-ui,"PingFang SC",sans-serif;text-anchor:middle}text.heading{font-weight:700;font-size:17px;fill:#163552}aside{border-left:3px solid #078271;background:#f0f9f6;padding:.7em 1em;margin:.9em 0}small{font-size:.85em;color:#506b82} @media(max-width:740px){main{padding:6% 4%}h1{font-size:1.55em}h2{font-size:1.28em}figure{grid-template-columns:1fr}svg{max-width:460px;margin:auto}table{font-size:.86em;overflow-wrap:anywhere}td,th{padding:.45em .32em}.ranks{font-size:.74em}}@media print{body{font-size:10.5pt}main{padding:0;max-width:none}tr,aside{break-inside:avoid}h2,h3{break-after:avoid}}
+main{max-width:1160px;padding-top:2em}header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.25em .8em;font-variant-numeric:tabular-nums}h1{font-size:clamp(25px,3.1vw,40px)}h2{font-size:1.36em;margin-top:1.5em;border-top:1px solid #c3d3df}section>h2:first-of-type{margin-top:.85em;border:0;padding-top:0}
+.mode{position:absolute;opacity:0;width:1px;height:1px}
+nav{display:flex;position:sticky;top:0;z-index:2;padding:10px 0;margin:1em 0;background:white;box-shadow:0 1px 0 #cad9e2}
+label{flex:1;text-align:center;cursor:pointer;font-weight:650;background:#edf3f7;color:#415b73;padding:.63em .4em;font-size:.94em}
+label:first-child{border-radius:9px 0 0 9px}label:last-child{border-radius:0 9px 9px 0}
+#plan:checked~nav [for=plan],#adapt:checked~nav [for=adapt],#diff:checked~nav [for=diff]{background:#153958;color:white}
+#adapt:focus-visible~nav [for=adapt],#plan:focus-visible~nav [for=plan],#diff:focus-visible~nav [for=diff]{outline:3px solid #21a283;outline-offset:2px}
+main>section{display:none}#plan:checked~#design,#adapt:checked~#adapter,#diff:checked~#attention{display:block}
+.intro{font-size:1.05em;margin:1em 0 1.3em}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin:1em 0;counter-reset:stage}
+.steps div{position:relative;background:#eff4f8;padding:.85em 1em;border-radius:9px;font-size:.91em}
+.steps div:nth-child(2){background:#e4f5ed}
+.steps div+div:before{content:'→';position:absolute;left:-23px;top:43%;color:#55748a}
+.steps strong{display:block;margin-bottom:.25em}
+.diff{table-layout:fixed}.diff td:first-child,.diff th:first-child{width:17%}.diff td:last-child{background:#f1f9f6}.diff th:last-child{background:#d5eee6;color:#006555}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:.9em 0 .4em}
+.seg div{text-align:center;font-weight:650;padding:.52em 0;border-radius:6px;background:#e3ecf8;color:#1f4871}
+.seg div:first-child,.seg div:last-child{background:#d8f3eb;color:#006556}
+.seg small{display:block;color:inherit;font-variant-numeric:tabular-nums;font-weight:450}
+.ref{margin-top:2em;border-top:1px solid #d9e2eb;padding-top:.65em;color:#597186;font-size:.77em}
+@media(max-width:730px){main{padding-top:1.2em}.steps{grid-template-columns:1fr;gap:22px}.steps div+div:before{content:'↓';left:49%;top:-24px}.seg{font-size:.79em}nav{font-size:.81em}label span{display:block}label{display:grid;align-items:center}h2{font-size:1.24em}.diff td:first-child,.diff th:first-child{width:19%}}
+@media print{nav,.mode{display:none}section#design,section#adapter,section#attention{display:block!important}#adapter,#attention{break-before:page}.steps,.seg{break-inside:avoid}section:before{content:attr(aria-label);display:block;font-weight:bold;font-size:1.45em;margin:12pt 0;color:#006556}}
+</style></head><body><main>
+<h1>Xlite PCP 适配设计</h1>
+<header><span>合入评审　·　GLM-5.2　·　16 卡　·　PCP 2 × TP 8 × DP 1　·　Prefill</span></header>
+<aside><b>设计目标</b>　Xlite 支持 vLLM Ascend 的 PCP 功能。</aside>
+<input class="mode" type="radio" name="view" id="plan" aria-controls="design" checked>
+<input class="mode" type="radio" name="view" id="adapt" aria-controls="adapter">
+<input class="mode" type="radio" name="view" id="diff" aria-controls="attention">
+<nav aria-label="设计章节"><label for="plan"><span>01</span> PCP 并行设计</label><label for="adapt"><span>02</span> Xlite 框架适配</label><label for="diff"><span>03</span> DSA 后端适配</label></nav>
+<section id="design" aria-label="01　PCP 并行设计">
+<p class="intro"><b>Prefill Context Parallelism（PCP）沿序列维度划分 Prefill 计算。</b>同一请求的多个序列片段分配给不同的 PCP rank 并行处理。各 rank 负责本地 Token 的计算，同时保留这些 Token 在原序列中的位置和因果可见范围。</p>
+<h2>序列分片与负载均衡</h2>
+<p>因果注意力中，越靠后的 Query 可访问的历史位置越多。以 PCP=2、长度为 8192 的单条请求为例，框架将序列四等分，再将首尾片段配对。两个 PCP rank 各处理 4096 个 Token，候选位置总数相同。</p>
+<div class="seg"><div>A · R0–7<small>0–2047</small></div><div>B · R8–15<small>2048–4095</small></div><div>C · R8–15<small>4096–6143</small></div><div>D · R0–7<small>6144–8191</small></div></div>
+<h2>PCP 与 TP 的组合</h2>
+<p>PCP 决定每个 rank 处理哪些 Token，TP 决定这些 Token 对应的模型计算如何分摊。以 16 卡、PCP=2、TP=8 为例，表中每行是一个 TP 组，每列是一个 PCP 组。</p>
 <table class="ranks">
 <tr><th>TP rank</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr>
 <tr><td>A + D</td><td>R0</td><td>R1</td><td>R2</td><td>R3</td><td>R4</td><td>R5</td><td>R6</td><td>R7</td></tr>
 <tr><td>B + C</td><td>R8</td><td>R9</td><td>R10</td><td>R11</td><td>R12</td><td>R13</td><td>R14</td><td>R15</td></tr>
 </table>
-<p><b>横向 TP</b>　同一行处理相同的 4096 个 Token，按头切分 Query 投影。以 64 个 Query 头为例，每卡计算 8 个。</p>
-<p><b>纵向 PCP</b>　R0 和 R8 都是 TP rank 0，负责同一段 Query 头，各自处理不同的 Token。词表和输出投影权重可在 TP 分片内进一步按 PCP 切分。</p>
-<h3>一次 Prefill 的数据流</h3>
-<table><tr><th>阶段</th><th>Xlite 的处理方式</th></tr>
-<tr><td>Embedding</td><td>词表按 PCP 切分时，R0、R8 先 AllGather Token ID，各查本地词表。ReduceScatter 汇总向量并按 Token 分回原卡，R0 拿回 A、D 的向量。</td></tr>
-<tr><td>主 KV</td><td>各卡完成本地 KV 归一化与 RoPE，打包后 AllGather 本轮增量。按 A、D、B、C 的汇集顺序，用 slot mapping 直接写入对应缓存槽位。历史 KV 无需重传。</td></tr>
-<tr><td>Indexer</td><td>独立 Indexer 层汇集新增的 Indexer K。各卡用本地 Query 对可见历史打分，选出 TopK 位置。共享索引的层复用此前的选择结果。</td></tr>
-<tr><td>稀疏 Attention</td><td>启用 TopK 时，按 Query 分组，从本卡 KV Cache 取出选中的行，写入连续的临时缓冲区，再调用 Dense MLA 计算。</td></tr>
-<tr><td>输出投影</td><td>开启 PCP 权重切分时，R0 和 R8 汇集各自持有的 <code>o_proj</code> 权重，补齐 TP rank 0 的分片。每卡用本地 8 个头的输出算部分和，再在横向 TP 组内归约。</td></tr>
-<tr><td>MoE</td><td>在 AllGather / ReduceScatter 路径中，<code>MOE_DP = DP × PCP = 2</code>，复用 PCP 组。各卡汇集激活、专家 ID 和路由权重，计算本地专家贡献，再按 Token 汇总分回。</td></tr>
-<tr><td>LM Head</td><td>模型末端由上层恢复 Hidden States 的全局顺序，选取采样所需行，再计算词表分数。</td></tr></table>
-<h3>通信与计算的依赖</h3>
-<p>主 KV 和 Indexer K 的 AllGather 都在主流串行执行。对于独立 Indexer 层，Indexer K 写入后，Xlite 在 HCCL 侧流发起 <code>o_proj</code> 权重汇集。主流继续计算 TopK、主 Q 上投影和 MLA，到输出投影前才等待权重就绪。</p>
-<h2><span>02</span>已识别的性能问题</h2>
-<article><h3>主 KV 通信与 Q 上投影串行</h3>
-<p><b>实现差异</b>原生 SFA 非融合路径先发起 KV 异步汇集，再算 Q 上投影。Xlite 先在本地完成 KV 预处理，主流等汇集、写缓存和 Indexer 处理结束后才算主 Q 上投影。</p>
-<figure class="compare"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="原生 SFA · 非融合预处理" viewBox="0 0 420 432"><defs><marker id="arr1" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#567388"/></marker></defs><text class="head" x="210" y="32">原生 SFA · 非融合预处理</text><path d="M210 89V104H112V121" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr1)"/><path d="M210 89V104H310V121" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr1)"/><path d="M112 160V191" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr1)"/><path d="M112 230V261" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr1)"/><path d="M112 300V338H210V369" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr1)"/><path d="M310 160V338H210V369" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr1)"/><rect x="105.0" y="51" width="210" height="38" rx="7" fill="#e2ebf3"/><text x="210" y="75" class="">QKV 下投影</text><rect x="19.0" y="122" width="186" height="38" rx="7" fill="#ffe3bd"/><text x="112" y="146" class="hot">KV AllGather</text><rect x="229.0" y="122" width="162" height="38" rx="7" fill="#d1f1e8"/><text x="310" y="146" class="cool">Q 上投影</text><rect x="19.0" y="192" width="186" height="38" rx="7" fill="#e2ebf3"/><text x="112" y="216" class="">KV 归一化与 RoPE</text><rect x="19.0" y="262" width="186" height="38" rx="7" fill="#e2ebf3"/><text x="112" y="286" class="">写入 KV Cache</text><rect x="105.0" y="370" width="210" height="38" rx="7" fill="#e2ebf3"/><text x="210" y="394" class="">Attention</text></svg><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Xlite · 当前主流串行" viewBox="0 0 420 432"><defs><marker id="arr2" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#567388"/></marker></defs><text class="head" x="210" y="32">Xlite · 当前主流串行</text><path d="M210 89 V114" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr2)"/><path d="M210 153 V178" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr2)"/><path d="M210 217 V242" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr2)"/><path d="M210 281 V306" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr2)"/><path d="M210 345 V369" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr2)"/><rect x="81.0" y="51" width="258" height="38" rx="7" fill="#e2ebf3"/><text x="210" y="75" class="">QKV 下投影</text><rect x="81.0" y="115" width="258" height="38" rx="7" fill="#e2ebf3"/><text x="210" y="139" class="">本地 KV 归一化与 RoPE</text><rect x="81.0" y="179" width="258" height="38" rx="7" fill="#ffe3bd"/><text x="210" y="203" class="hot">KV AllGather</text><rect x="81.0" y="243" width="258" height="38" rx="7" fill="#e2ebf3"/><text x="210" y="267" class="">写入 KV Cache，处理 Indexer</text><rect x="81.0" y="307" width="258" height="38" rx="7" fill="#d1f1e8"/><text x="210" y="331" class="cool">Q 上投影</text><rect x="81.0" y="370" width="258" height="38" rx="7" fill="#e2ebf3"/><text x="210" y="394" class="">Attention</text></svg></figure><p><b>优化空间</b>本地预处理与通算重叠可以同时保留。融合算子产出归一化的 Q 后，Q 上投影就能与 KV 汇集并行，写缓存前再等通信完成。</p></article>
-<article><h3>稀疏 Attention 显式写出中间 KV</h3>
-<p><b>实现差异</b>原生 SFA 直接接收 KV Cache、块表和 TopK 索引。Xlite 先在卡内 Gather 选中的 KV，再让 Dense MLA 读取临时缓冲区。这里的 Gather 不涉及跨卡通信。</p>
-<figure class="compare"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="原生 · Sparse Flash Attention" viewBox="0 0 420 369"><defs><marker id="arr3" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#567388"/></marker></defs><text class="head" x="210" y="32">原生 · Sparse Flash Attention</text><path d="M134 89V159H174V195" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr3)"/><path d="M329 89V159H266V195" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr3)"/><path d="M210 234V305" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr3)"/><rect x="15.0" y="51" width="238" height="38" rx="7" fill="#e2ebf3"/><text x="134" y="75" class="">KV Cache + TopK 索引</text><rect x="274.0" y="51" width="110" height="38" rx="7" fill="#e2ebf3"/><text x="329" y="75" class="">Query</text><rect x="72.0" y="196" width="276" height="38" rx="7" fill="#d1f1e8"/><text x="210" y="220" class="cool">Sparse Flash Attention</text><rect x="105.0" y="306" width="210" height="38" rx="7" fill="#e2ebf3"/><text x="210" y="330" class="">Attention 输出</text></svg><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Xlite · Gather + Dense MLA" viewBox="0 0 420 369"><defs><marker id="arr4" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#567388"/></marker></defs><text class="head" x="210" y="32">Xlite · Gather + Dense MLA</text><path d="M134 89V115" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr4)"/><path d="M134 154V179" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr4)"/><path d="M134 218V231H178V243" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr4)"/><path d="M329 89V231H259V243" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr4)"/><path d="M210 282V305" fill="none" stroke="#567388" stroke-width="1.7" marker-end="url(#arr4)"/><rect x="15.0" y="51" width="238" height="38" rx="7" fill="#e2ebf3"/><text x="134" y="75" class="">KV Cache + TopK 索引</text><rect x="274.0" y="51" width="110" height="38" rx="7" fill="#e2ebf3"/><text x="329" y="75" class="">Query</text><rect x="15.0" y="116" width="238" height="38" rx="7" fill="#ffe3bd"/><text x="134" y="140" class="hot">卡内 Gather，写入临时 KV</text><rect x="15.0" y="180" width="238" height="38" rx="7" fill="#ffe3bd"/><text x="134" y="204" class="hot">读回连续的临时 KV</text><rect x="105.0" y="244" width="210" height="38" rx="7" fill="#d1f1e8"/><text x="210" y="268" class="cool">Dense MLA</text><rect x="105.0" y="306" width="210" height="38" rx="7" fill="#e2ebf3"/><text x="210" y="330" class="">Attention 输出</text></svg></figure><p><b>潜在开销</b>Xlite 有显式的中间写入和读回。固定 TopK 为 2048 时，本地 Query 数翻倍，搬运条目上限也翻倍。原生 SFA 内部的实际显存读写量不能从接口推断。</p></article>
-<article><h3>Indexer TopK 使用不同算子</h3>
-<p><b>实现差异</b>普通非量化 GLM DSA 路径下，原生调用 <code>npu_lightning_indexer</code>，Xlite 调用自研 <code>indexer_topk</code>。</p>
-<p><b>待确认</b>单条无前缀请求做完整 Prefill 时，候选打分规模约为 N² / 2。固定 TopK 只限制选出的位置数。两边都受序列长度影响，目前没有证据表明 Xlite 的算子更慢。</p></article>
-<article><h3>输入与采样阶段的通信量</h3>
-<p><b>Embedding</b>两边的 PCP 词表分片路径都要汇集 ID、分发向量。向量通信量随 Token 数增加，属于共同开销。</p>
-<p><b>LM Head</b>普通生成只需要每个完成 Prefill 的请求末行。可利用位置映射先选行再交换，减少全量恢复开销。词表分片仍可能要求跨卡分发，返回 prompt logprobs 时也需要更多行。</p></article>
-</main></body></html>
+<p><b>TP 组（横向）。</b>R0–R7 共同处理 A、D。以 64 个注意力头均分为例，每个 rank 负责 8 个注意力头，R0 负责 0–7，R1 负责 8–15。</p>
+<p><b>PCP 组（纵向）。</b>R0 与 R8 的 TP rank 相同，均负责注意力头 0–7，分别处理 A、D 和 B、C。D 的首个 Token 可访问 A、B、C。R0 通过 PCP 组内的 AllGather 获取 R8 为 B、C 计算的增量 KV，并写入本地 KV Cache。</p>
+<h2>权重分布</h2>
+<p><b>vLLM Ascend 在模型加载时根据层类型、TP 布局和 PCP 分片配置确定每张卡持有的权重。</b>PCP 对序列的切分适用于整个模型，权重是否沿 PCP 进一步切分则按模块决定。</p>
+<p>以下以 GLM 的 PCP=2、TP=8 布局为例。词表和输出投影的 PCP 分片开关相互独立，当前版本默认均开启。表中比例按逻辑权重均分计算，忽略填充与量化参数。</p>
+<table><tr><th>权重</th><th>常驻布局</th><th>R0 与 R8（TP rank 0）</th></tr>
+<tr><td>Embedding、LM Head</td><td>词表沿 TP × PCP 切为 16 份，每卡持有 1/16。</td><td>分别持有词表分片 0、1。R1 与 R9 对应分片 2、3。</td></tr>
+<tr><td>Q 上投影、MLA 的 K/V 上投影</td><td>沿注意力头按 TP 切为 8 份，每卡持有 1/8。</td><td>两卡各自保存注意力头 0–7 对应的同一份权重，分别处理 A、D 和 B、C。</td></tr>
+<tr><td>输出投影</td><td>先按 TP 划分输入通道，再沿 PCP 二等分。每卡常驻 1/16。</td><td>两卡各持有 TP 分片 0 的一半。分片 Prefill 时，组内汇集后每卡使用 1/8 的权重。</td></tr>
+<tr><td>Q/KV 下投影、Indexer 投影</td><td>在 TP 和 PCP 维度复制，每卡持有完整权重。</td><td>两卡分别计算本地 Token 的投影，产生不同的增量 KV 和索引数据。</td></tr>
+<tr><td>Dense FFN、共享专家</td><td>常规 TP 布局下按中间维度分片，沿 PCP 复制。</td><td>两卡各持有相同的 TP 分片。路由专家的分布由专家并行配置决定。</td></tr></table>
+<p><small>关闭词表的 PCP 分片时，Embedding 和 LM Head 沿用常规 TP 词表布局。关闭输出投影的 PCP 分片，或当前量化格式不支持该分片时，各卡保留完整的本地 TP 投影权重。</small></p>
+<h2>PCP 组与 TP 组的通信分工</h2>
+<p>以 R0 为例，纵向与 R8 交换序列分片相关的数据，横向与 R1–R7 合并同一批 Token 的计算结果。下表对应上述权重布局和分片 Prefill 场景。</p>
+<table><tr><th>模块</th><th>PCP 组 · R0、R8</th><th>TP 组 · R0–R7</th></tr>
+<tr><td>Embedding</td><td>AllGather 汇集 Token ID，查表后用 ReduceScatter 将向量分发至对应的序列分片。</td><td>AllReduce 合并各词表分片的查表结果。</td></tr>
+<tr><td>稀疏注意力</td><td>AllGather 汇集增量 KV 和 Indexer K，使本地 Query 能访问其他序列片段。</td><td>各 rank 独立计算所属注意力头，结果在输出投影阶段归约。</td></tr>
+<tr><td>输出投影</td><td>AllGather 汇集权重，恢复当前 TP 分片。</td><td>AllReduce 或 ReduceScatter 归约局部投影结果。</td></tr>
+<tr><td>LM Head</td><td>采样行完成本地投影后，先汇集 PCP 组内的词表分片得分。</td><td>再沿词表维度汇集 TP 分片，恢复完整 logits。</td></tr></table>
+<aside><b>R0 与 R8 的两种权重关系。</b>Q 上投影权重相同，两卡可直接计算各自的 Token。输出投影权重互补，两卡先交换权重，再分别对本地 Token 做投影。</aside>
+<h2>框架与 Attention 后端的职责</h2>
+<p>框架统一管理序列分片、全局位置、缓存槽位和输出恢复索引。各 Attention 后端依据这些元数据组织跨卡数据交换和本地注意力计算，返回与输入分片对应的结果。</p>
+<aside><b>输出顺序。</b>按 PCP rank 汇集本地隐藏状态得到 A、D、B、C。框架在采样前通过恢复索引重建 A、B、C、D 的原始顺序。</aside>
+</section>
+<section id="adapter" aria-label="02　Xlite 框架适配">
+<p class="intro"><b>Xlite 复用 vLLM Ascend 的序列布局。</b>适配层将 Runner 提供的批次信息转换为 Xlite 的 V2 注意力元数据。运行时按本地分片组织计算和通信，向框架返回对应的隐藏状态。</p>
+<h2>元数据映射</h2>
+<p>适配层由相邻片段起点之差计算片段长度，再从该片段对应的序列长度中扣除片段长度，得到历史前缀长度。位置、缓存槽位和块表直接复用框架提供的缓冲区。</p>
+<table><tr><th>元数据</th><th>Xlite 中的用途</th><th>R0 示例（A、D）</th></tr>
+<tr><td>片段起点与长度</td><td>确定本地 Query 的有效行区间。</td><td>起点为 0、2048，各长 2048。</td></tr>
+<tr><td>位置与历史前缀</td><td>全局位置用于 RoPE，历史前缀长度用于确定因果边界。</td><td>D 的首行位于本地第 2048 行，对应全局位置 6144，可访问此前的 6144 个 Token。</td></tr>
+<tr><td>缓存槽位与块表</td><td>槽位映射指定增量 KV 的写入位置，块表用于按请求寻址历史 KV。</td><td>槽位映射与汇集后的 KV 行序一致，均为 A、D、B、C。</td></tr>
+<tr><td>批次布局与容量</td><td>区分分片批次与复制批次，确定通信缓冲区和缓存写入范围。</td><td>分片批次的槽位映射覆盖两个 PCP rank 的容量，复制批次使用首段。</td></tr></table>
+<h2>有效行数与通信容量</h2>
+<p>本地有效行数决定 Attention 的计算范围，组内统一容量决定输入缓冲区大小和集体通信规模。填充行通过槽位掩码屏蔽。有效行数为零的 rank 也按相同顺序参与集体通信。</p>
+<p>适配层结合跨 DP 协调结果和 PCP 本地容量选择执行后端。容量超过 Xlite 上限时，组内统一回退至原生后端。</p>
+<h2>模型并行适配</h2>
+<p>Xlite 复用框架加载的权重。词表分片编号为 <code>TP rank × PCP size + PCP rank</code>，与框架加载顺序一致。输出投影依据实际权重的输入维度判断是否需要汇集。LM Head 由框架在恢复输出顺序后执行。</p>
+<table><tr><th>模块</th><th>设计依据</th><th>通信方式</th></tr><tr><td>Embedding</td><td>词表沿 PCP 切分时，Token 所属的序列分片与词表分片可能位于不同 rank。</td><td>PCP 组内按 Token 分发查表结果，再在 TP 组内归约本地序列分片对应的向量。</td></tr>
+<tr><td>MoE</td><td>各 PCP rank 持有独立的 Token 集合，专家路由需覆盖所有来源。</td><td>AllGather / ReduceScatter 路径采用 <code>MOE_DP = DP × PCP</code>，本例组大小为 2。</td></tr></table>
+</section>
+<section id="attention" aria-label="03　DSA 后端适配">
+<p class="intro">Xlite 此前已支持独立的 DSA CP。vLLM Ascend 将该能力纳入 PCP 后，<b>DSA 后端采用框架分配的序列片段，在本地完成稀疏索引和注意力计算。</b></p>
+<h2>Q 投影、稀疏索引与 MLA</h2>
+<p>原 DSA CP 在 TP 组内切分序列。接入 PCP 后，PCP 负责序列分片，TP 负责注意力头分片。以 R0 为例，本地 Q 上投影和 MLA 处理 A、D 的 4096 个 Token，每个 Token 对应 8 个注意力头。</p>
+<table><tr><th>设计项</th><th>分片与通信策略</th></tr>
+<tr><td>主 KV</td><td>PCP 组内 AllGather 本轮增量 KV，按槽位映射直接写入本地缓存。历史 KV 在本地复用。</td></tr>
+<tr><td>Indexer</td><td>独立索引层在 PCP 组内汇集 Indexer K，按本地 Query 的可见范围选择 TopK 位置。共享索引层复用已有结果。</td></tr>
+<tr><td>MLA</td><td>按 TopK 索引和块表读取本地 KV，使用片段的历史前缀长度限定因果范围，计算当前 TP rank 对应的注意力头。</td></tr></table>
+<h2>输出投影的权重布局与归约</h2>
+<p>TP 组内各 rank 持有同一 Token 的不同注意力头，因此输出投影可分解为各 rank 的局部矩阵乘法，再对结果求和。若输出投影权重还沿 PCP 分片，组内各 rank 对应不同 Token，直接累加会混合不同位置的结果。此时选择<b>汇集权重，保留本地激活</b>。</p>
+<p>设单个注意力头的输出维度为 256，隐藏层维度为 6144。R0 负责 8 个注意力头，局部投影的输入维度为 <b>8 × 256 = 2048</b>，对应的权重矩阵形状为 <b>[2048, 6144]</b>。</p><div class="steps"><div><strong>① PCP 组内汇集权重</strong>若权重沿输入维度均分，R0 和 R8 各存储形状为 [1024, 6144] 的权重，经 AllGather 和重排恢复当前 TP 分片。</div><div><strong>② 局部输出投影</strong>R0 对 A、D 执行矩阵乘法，得到每个 Token 的 6144 维局部投影结果。</div><div><strong>③ TP 组内归约</strong>R0–R7 对同一 Token 的局部投影结果求和，得到最终输出。</div></div>
+<p>本地已持有完整 TP 权重分片时，可直接执行投影。TP 组内根据后续激活布局选择 AllReduce 或 ReduceScatter。</p>
+<p><b>复制批次。</b>各 PCP rank 处理相同的 Token。若权重沿 PCP 切分，可按对应的输入通道执行局部投影，再在 PCP 组内求和。量化偏置仅计入一次。</p>
+<h2>主 KV 通信与 Q 上投影重叠</h2>
+<p>原生非融合路径在 AllGather 后执行 KV 归一化和 RoPE。Xlite 将逐 Token 的预处理移至通信前，各 rank 仅对本地增量 KV 执行预处理。此时 Q 上投影的输入已经就绪，主计算流与 HCCL 通信流可并行执行。</p>
+<figure><svg viewBox="0 0 424 302" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="原生 SFA · 非融合预处理"><text x="212" y="30" class="heading">原生 SFA · 非融合预处理</text><path d="M212 87V101H111V114" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M107 111h8l-4 7Z" fill="#7891a5"/><path d="M212 101H313V114" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M309 111h8l-4 7Z" fill="#7891a5"/><path d="M111 156V171H313V156M212 171V184" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 180h8l-4 7Z" fill="#7891a5"/><path d="M212 225V244" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 241h8l-4 7Z" fill="#7891a5"/><rect x="45.0" y="49" width="334" height="38" rx="7" fill="#e5edf6"/><text x="212" y="73.5" fill="#203d5f">QKV 下投影</text><rect x="17.0" y="118" width="188" height="38" rx="7" fill="#ffebd1"/><text x="111" y="142.5" fill="#904513">KV AllGather</text><rect x="221.0" y="118" width="184" height="38" rx="7" fill="#d9f4eb"/><text x="313" y="142.5" fill="#00634f">Q 上投影</text><rect x="45.0" y="187" width="334" height="38" rx="7" fill="#e5edf6"/><text x="212" y="211.5" fill="#203d5f">等 KV 就绪，归一化并应用 RoPE</text><rect x="95.0" y="248" width="234" height="38" rx="7" fill="#e5edf6"/><text x="212" y="272.5" fill="#203d5f">写入 KV Cache</text></svg><svg viewBox="0 0 424 302" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Xlite · 当前实现"><text x="212" y="30" class="heading">Xlite · 当前实现</text><path d="M212 87V101H111V114" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M107 111h8l-4 7Z" fill="#7891a5"/><path d="M212 101H313V114" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M309 111h8l-4 7Z" fill="#7891a5"/><path d="M111 156V171H313V156M212 171V184" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 180h8l-4 7Z" fill="#7891a5"/><path d="M212 225V244" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 241h8l-4 7Z" fill="#7891a5"/><rect x="45.0" y="49" width="334" height="38" rx="7" fill="#e5edf6"/><text x="212" y="73.5" fill="#203d5f">下投影 · 本地 KV 归一化与 RoPE</text><rect x="17.0" y="118" width="188" height="38" rx="7" fill="#ffebd1"/><text x="111" y="142.5" fill="#904513">KV AllGather</text><rect x="221.0" y="118" width="184" height="38" rx="7" fill="#d9f4eb"/><text x="313" y="142.5" fill="#00634f">Q 上投影</text><rect x="45.0" y="187" width="334" height="38" rx="7" fill="#e5edf6"/><text x="212" y="211.5" fill="#203d5f">主流等待 KV 汇集完成</text><rect x="95.0" y="248" width="234" height="38" rx="7" fill="#e5edf6"/><text x="212" y="272.5" fill="#203d5f">写入 KV Cache</text></svg></figure>
+<p><b>同步边界由数据依赖决定。</b>主计算流在写入 KV Cache 前等待汇集完成，后续复用 Q 上投影结果。独立 Indexer 层在主计算流汇集并写入 Indexer K，随后将通信流复用于输出投影权重汇集，与 TopK 和 Attention 计算重叠，在输出投影前同步。</p>
+<h2>稀疏 KV 搬运与 MLA 融合</h2>
+<p>原分组路径为每组 Query 分别启动元数据生成、稀疏 KV 搬运和 Dense MLA 内核。融合路径将片段起点、历史前缀、块表和 TopK 索引直接传入 <code>GatherMLA V2</code>，以一次内核启动完成本层稀疏注意力核心计算。</p>
+<figure><svg viewBox="0 0 424 302" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="原生 SFA · arch22 V 模板"><text x="212" y="30" class="heading">原生 SFA · arch22 V 模板</text><path d="M212 85v25" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 107h8l-4 7Z" fill="#7891a5"/><path d="M212 152v25" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 174h8l-4 7Z" fill="#7891a5"/><path d="M212 219v25" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 241h8l-4 7Z" fill="#7891a5"/><rect x="27.0" y="47" width="370" height="38" rx="7" fill="#e5edf6"/><text x="212" y="71.5" fill="#203d5f">KV Cache + TopK 索引</text><rect x="27.0" y="114" width="370" height="38" rx="7" fill="#ffebd1"/><text x="212" y="138.5" fill="#904513">按 KV 位置分块 · 默认 512</text><rect x="27.0" y="181" width="370" height="38" rx="7" fill="#d9f4eb"/><text x="212" y="205.5" fill="#00634f">MergeKv 写入循环缓冲区</text><rect x="27.0" y="248" width="370" height="38" rx="7" fill="#d9f4eb"/><text x="212" y="272.5" fill="#00634f">块内计算，跨块更新结果</text></svg><svg viewBox="0 0 424 302" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Xlite · 融合 GatherMLA V2"><text x="212" y="30" class="heading">Xlite · 融合 GatherMLA V2</text><path d="M212 85v25" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 107h8l-4 7Z" fill="#7891a5"/><path d="M212 152v25" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 174h8l-4 7Z" fill="#7891a5"/><path d="M212 219v25" stroke="#7891a5" fill="none" stroke-width="1.7"/><path d="M208 241h8l-4 7Z" fill="#7891a5"/><rect x="27.0" y="47" width="370" height="38" rx="7" fill="#e5edf6"/><text x="212" y="71.5" fill="#203d5f">KV Cache + TopK 索引</text><rect x="27.0" y="114" width="370" height="38" rx="7" fill="#ffebd1"/><text x="212" y="138.5" fill="#904513">按 Query 行分块 · 每核每轮 1 行</text><rect x="27.0" y="181" width="370" height="38" rx="7" fill="#d9f4eb"/><text x="212" y="205.5" fill="#00634f">Gather 写入三组轮换缓冲区</text><rect x="27.0" y="248" width="370" height="38" rx="7" fill="#d9f4eb"/><text x="212" y="272.5" fill="#00634f">跨行交错执行 QK、Softmax、SV</text></svg></figure>
+<p><b>原生 SFA（arch22，非量化 KV）。</b> 在图示 V 模板下，单个 Query 选取 2048 个位置时，按默认 512 的粒度分成 4 块，逐块计算并更新累积结果。</p>
+<p><b>Xlite 沿 Query 维度组织流水。</b> 每核每轮处理一行 Query，按 TopK 索引分批搬运 KV。新行的搬运可以与前一行的 Softmax 交错，Cube 核执行 QK 和加权求和。三组临时缓冲区轮换使用，避免覆盖仍在读取的 KV。</p>
+<aside><b>工作空间。</b>融合路径按计算核数和 TopK 宽度分配三阶段缓冲区，以固定规模的临时空间支持长序列。运行时预估与实际执行采用相同的分配规则。</aside>
+<h3>融合路径的适用边界</h3>
+<p>Runner 提供片段长度，混合批次中的短片段可能属于 Decode 或推测验证。Xlite 在每步按本地片段统一判定，保留这些批次原有的计算路径。</p>
+<table><tr><th>Prefill 路径</th><th>选择依据</th></tr>
+<tr><td>常规 MLA</td><td>块表容量（列数 × 每块 Token 数）≤ TopK，直接执行常规 MLA。</td></tr>
+<tr><td>融合 GatherMLA</td><td>启用 TopK，且本地至少一个片段长度大于 6。所有非空片段均长于验证窗口（推测 Token 数 + 1）。还要求非复制批次、KV 头数为 1、未压缩的普通索引，并满足 BF16、维度与对齐约束。</td></tr>
+<tr><td>分组 Gather + MLA</td><td>其余启用 TopK 的普通 Prefill 使用分组实现，包括存在潜在验证片段的混合场景。</td></tr></table>
+<aside><b>验证状态。</b>开发侧已完成功能与性能测试，结果达到预期。本文以 PCP=2、TP=8、DP=1 说明设计，测试数据与配置覆盖范围以实测记录为准。</aside>
+</section></main>
+<script>
+document.querySelectorAll('.mode').forEach(input=>input.addEventListener('change',()=>{window.scrollTo(0,0)}));
+</script></body></html>
